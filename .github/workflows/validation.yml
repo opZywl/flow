@@ -1,0 +1,53 @@
+name: Validation Report
+
+on:
+  workflow_run:
+    workflows: ["CI","CodeQL","Dependency review"]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Report
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          REPO: ${{ github.repository }}
+          NAME: ${{ github.event.workflow_run.name }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          ACTOR: ${{ github.event.workflow_run.actor.login }}
+          URL: ${{ github.event.workflow_run.html_url }}
+          COMMIT: ${{ github.event.workflow_run.head_commit.message }}
+          STARTED: ${{ github.event.workflow_run.run_started_at }}
+          UPDATED: ${{ github.event.workflow_run.updated_at }}
+        run: |
+          if [ -z "$WEBHOOK" ]; then exit 0; fi
+          case "$CONCLUSION" in
+            success) icon="✅"; color=3066993 ;;
+            failure|timed_out|startup_failure) icon="❌"; color=15158332 ;;
+            cancelled) icon="⚪"; color=9807270 ;;
+            *) icon="⚠️"; color=15844367 ;;
+          esac
+          secs=$(( $(date -d "$UPDATED" +%s) - $(date -d "$STARTED" +%s) ))
+          duration="$((secs / 60))m $((secs % 60))s"
+          title="$icon $REPO · $NAME"
+          desc=$(printf '%s' "$COMMIT" | head -n 1 | cut -c1-200)
+          jq -n --arg title "$title" --arg url "$URL" --arg desc "$desc" --argjson color "$color" \
+            --arg conclusion "$CONCLUSION" --arg branch "$BRANCH" --arg sha "${SHA:0:7}" \
+            --arg actor "$ACTOR" --arg event "$EVENT" --arg duration "$duration" --arg ts "$UPDATED" \
+            '{username: "GitHub Actions", embeds: [{title: $title, url: $url, description: $desc, color: $color, timestamp: $ts,
+              fields: [
+                {name: "Resultado", value: $conclusion, inline: true},
+                {name: "Branch", value: $branch, inline: true},
+                {name: "Commit", value: $sha, inline: true},
+                {name: "Por", value: $actor, inline: true},
+                {name: "Evento", value: $event, inline: true},
+                {name: "Duração", value: $duration, inline: true}
+              ]}]}' \
+            | curl -fsS -H "Content-Type: application/json" -d @- "$WEBHOOK" > /dev/null
