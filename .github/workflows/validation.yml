@@ -50,4 +50,4 @@ jobs:
                 {name: "Evento", value: $event, inline: true},
                 {name: "Duração", value: $duration, inline: true}
               ]}]}' \
-            | curl -fsS -H "Content-Type: application/json" -d @- "$WEBHOOK" > /dev/null
+            | curl -fsS --retry 6 --retry-max-time 120 -H "Content-Type: application/json" -d @- "$WEBHOOK" > /dev/null
